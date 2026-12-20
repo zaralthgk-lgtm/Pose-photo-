@@ -4,34 +4,32 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Guide de Pose Photo</title>
-    <!-- Liens complets vers MediaPipe Pose -->
-    <script src="https://jsdelivr.net" crossorigin="anonymous"></script>
-    <script src="https://jsdelivr.net" crossorigin="anonymous"></script>
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-        body { background-color: #000; color: #fff; overflow: hidden; height: 100vh; display: flex; flex-direction: column; }
+        body { background-color: #000; color: #fff; overflow: hidden; height: 100dvh; display: flex; flex-direction: column; }
         #camera-container { position: relative; flex: 1; width: 100%; overflow: hidden; display: flex; justify-content: center; align-items: center; }
         video { width: 100%; height: 100%; object-fit: cover; }
         #guide-canvas, #ghost-image { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
         #ghost-image { opacity: 0.3; display: none; }
-        #controls { background: rgba(20, 20, 20, 0.9); padding: 15px; display: flex; flex-direction: column; gap: 12px; z-index: 10; }
+        #controls { background: rgba(20, 20, 20, 0.95); padding: 15px 15px 25px 15px; display: flex; flex-direction: column; gap: 12px; z-index: 10; }
         .row { display: flex; justify-content: space-around; align-items: center; gap: 10px; }
-        button, .file-label { background: #333; color: white; border: none; padding: 10px 15px; border-radius: 20px; font-size: 14px; font-weight: bold; cursor: pointer; text-align: center; flex: 1; }
+        button, .file-label { background: #333; color: white; border: none; padding: 12px 15px; border-radius: 20px; font-size: 14px; font-weight: bold; cursor: pointer; text-align: center; flex: 1; }
         button:active, .file-label:active { background: #555; }
         #snap-btn { width: 65px; height: 65px; border-radius: 50%; background: white; border: 4px solid #888; flex: none; }
-        #snap-btn:active { background: #ccc; }
         input[type="file"] { display: none; }
         .slider-container { display: flex; align-items: center; gap: 10px; font-size: 12px; }
         input[type="range"] { flex: 1; }
-        #status { position: absolute; top: 15px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.6); padding: 6px 12px; border-radius: 15px; font-size: 12px; z-index: 10; pointer-events: none; white-space: nowrap; }
+        #status { position: absolute; top: 15px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.75); padding: 8px 14px; border-radius: 15px; font-size: 12px; z-index: 10; text-align: center; max-width: 90%; }
+        #start-cam-btn { position: absolute; z-index: 20; background: #00CC88; color: #000; padding: 15px 25px; border-radius: 30px; font-size: 16px; display: none; }
     </style>
 </head>
 <body>
 
-    <div id="status">Choisissez une photo de référence</div>
+    <div id="status">Démarrage de la caméra...</div>
 
     <div id="camera-container">
-        <video id="webcam" autoplay playsinline></video>
+        <button id="start-cam-btn">📷 Autoriser la caméra</button>
+        <video id="webcam" autoplay playsinline muted></video>
         <img id="ghost-image" alt="Référence">
         <canvas id="guide-canvas"></canvas>
     </div>
@@ -61,33 +59,13 @@
         const ghostImage = document.getElementById('ghost-image');
         const hiddenSource = document.getElementById('hidden-source');
         const statusText = document.getElementById('status');
+        const startCamBtn = document.getElementById('start-cam-btn');
         
         let currentFacingMode = 'environment';
         let stream = null;
+        let poseDetector = null;
 
-        const pose = new Pose({
-            locateFile: (file) => `https://jsdelivr.net{file}`
-        });
-        pose.setOptions({ modelComplexity: 1, smoothLandmarks: false, minDetectionConfidence: 0.5 });
-
-        pose.onResults((results) => {
-            guideCanvas.width = hiddenSource.naturalWidth;
-            guideCanvas.height = hiddenSource.naturalHeight;
-            guideCtx.clearRect(0, 0, guideCanvas.width, guideCanvas.height);
-
-            if (results.poseLandmarks) {
-                statusText.innerText = "Pose détectée ! Alignez votre sujet.";
-                drawConnectors(guideCtx, results.poseLandmarks, POSE_CONNECTIONS, {
-                    color: '#00FFCC', lineWidth: Math.max(4, guideCanvas.width * 0.008)
-                });
-                drawLandmarks(guideCtx, results.poseLandmarks, {
-                    color: '#FF0066', lineWidth: 2, radius: Math.max(4, guideCanvas.width * 0.008)
-                });
-            } else {
-                statusText.innerText = "Aucune personne détectée, calque photo activé.";
-            }
-        });
-
+        // 1. Démarrage prioritaire de la caméra
         async function startCamera() {
             if (stream) { stream.getTracks().forEach(track => track.stop()); }
             try {
@@ -95,11 +73,64 @@
                     video: { facingMode: currentFacingMode }, audio: false
                 });
                 video.srcObject = stream;
+                startCamBtn.style.display = 'none';
+                statusText.innerText = "Choisissez une photo de référence";
             } catch (err) {
-                statusText.innerText = "Erreur d'accès à la caméra.";
+                startCamBtn.style.display = 'block';
+                statusText.innerText = "Appuyez sur le bouton vert pour activer la caméra";
             }
         }
 
+        startCamBtn.addEventListener('click', startCamera);
+        startCamera();
+
+        // 2. Chargement sécurisé de l'IA MediaPipe
+        const cdnBase = "https://jsdelivr.net";
+        function loadScript(url) {
+            return new Promise((resolve, reject) => {
+                const s = document.createElement('script');
+                s.src = url;
+                s.crossOrigin = "anonymous";
+                s.onload = resolve;
+                s.onerror = reject;
+                document.head.appendChild(s);
+            });
+        }
+
+        async function initAI() {
+            try {
+                await loadScript(cdnBase + "pose/pose.js");
+                await loadScript(cdnBase + "drawing_utils/drawing_utils.js");
+                
+                poseDetector = new Pose({
+                    locateFile: (file) => cdnBase + "pose/" + file
+                });
+                poseDetector.setOptions({ modelComplexity: 1, smoothLandmarks: false, minDetectionConfidence: 0.5 });
+
+                poseDetector.onResults((results) => {
+                    guideCanvas.width = hiddenSource.naturalWidth;
+                    guideCanvas.height = hiddenSource.naturalHeight;
+                    guideCtx.clearRect(0, 0, guideCanvas.width, guideCanvas.height);
+
+                    if (results.poseLandmarks) {
+                        statusText.innerText = "Pose détectée ! Alignez votre sujet.";
+                        drawConnectors(guideCtx, results.poseLandmarks, POSE_CONNECTIONS, {
+                            color: '#00FFCC', lineWidth: Math.max(4, guideCanvas.width * 0.008)
+                        });
+                        drawLandmarks(guideCtx, results.poseLandmarks, {
+                            color: '#FF0066', lineWidth: 2, radius: Math.max(4, guideCanvas.width * 0.008)
+                        });
+                    } else {
+                        statusText.innerText = "Aucune personne détectée, calque photo activé.";
+                    }
+                });
+            } catch (e) {
+                console.log("IA en mode calque simple uniquement");
+            }
+        }
+        initAI();
+
+        // 3. Contrôles de l'interface
         document.getElementById('switch-cam').addEventListener('click', () => {
             currentFacingMode = currentFacingMode === 'environment' ? 'user' : 'environment';
             startCamera();
@@ -109,7 +140,7 @@
             const file = e.target.files[0];
             if (!file) return;
 
-            statusText.innerText = "Analyse de la pose en cours...";
+            statusText.innerText = "Chargement de l'image...";
             const reader = new FileReader();
             reader.onload = (event) => {
                 ghostImage.src = event.target.result;
@@ -118,7 +149,12 @@
 
                 hiddenSource.src = event.target.result;
                 hiddenSource.onload = async () => {
-                    await pose.send({ image: hiddenSource });
+                    if (poseDetector) {
+                        statusText.innerText = "Analyse de la pose en cours...";
+                        await poseDetector.send({ image: hiddenSource });
+                    } else {
+                        statusText.innerText = "Calque photo prêt !";
+                    }
                 };
             };
             reader.readAsDataURL(file);
@@ -147,8 +183,6 @@
             
             statusText.innerText = "Photo enregistrée !";
         });
-
-        startCamera();
     </script>
 </body>
 </html>
