@@ -8,7 +8,8 @@
         * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
         body { background-color: #000; color: #fff; overflow: hidden; height: 100dvh; display: flex; flex-direction: column; }
         #camera-container { position: relative; flex: 1; width: 100%; overflow: hidden; display: flex; justify-content: center; align-items: center; }
-        video { width: 100%; height: 100%; object-fit: cover; }
+        video { width: 100%; height: 100%; object-fit: cover; transition: transform 0.2s; }
+        .mirror { transform: scaleX(-1); }
         #guide-canvas, #ghost-image { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
         #ghost-image { opacity: 0.3; display: none; }
         #controls { background: rgba(20, 20, 20, 0.95); padding: 15px 15px 25px 15px; display: flex; flex-direction: column; gap: 12px; z-index: 10; }
@@ -29,7 +30,7 @@
 
     <div id="camera-container">
         <button id="start-cam-btn">📷 Autoriser la caméra</button>
-        <video id="webcam" autoplay playsinline muted></video>
+        <video id="webcam" class="mirror" autoplay playsinline muted></video>
         <img id="ghost-image" alt="Référence">
         <canvas id="guide-canvas"></canvas>
     </div>
@@ -61,13 +62,21 @@
         const statusText = document.getElementById('status');
         const startCamBtn = document.getElementById('start-cam-btn');
         
-        let currentFacingMode = 'environment';
+        // Caméra frontale ('user') activée par défaut
+        let currentFacingMode = 'user';
         let stream = null;
         let poseDetector = null;
 
-        // 1. Démarrage prioritaire de la caméra
         async function startCamera() {
             if (stream) { stream.getTracks().forEach(track => track.stop()); }
+            
+            // Active l'effet miroir uniquement sur la caméra frontale
+            if (currentFacingMode === 'user') {
+                video.classList.add('mirror');
+            } else {
+                video.classList.remove('mirror');
+            }
+
             try {
                 stream = await navigator.mediaDevices.getUserMedia({
                     video: { facingMode: currentFacingMode }, audio: false
@@ -84,7 +93,6 @@
         startCamBtn.addEventListener('click', startCamera);
         startCamera();
 
-        // 2. Chargement sécurisé de l'IA MediaPipe
         const cdnBase = "https://jsdelivr.net";
         function loadScript(url) {
             return new Promise((resolve, reject) => {
@@ -130,7 +138,6 @@
         }
         initAI();
 
-        // 3. Contrôles de l'interface
         document.getElementById('switch-cam').addEventListener('click', () => {
             currentFacingMode = currentFacingMode === 'environment' ? 'user' : 'environment';
             startCamera();
